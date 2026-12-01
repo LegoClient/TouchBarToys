@@ -21,6 +21,14 @@ enum DFR {
         unsafeBitCast(s, to: Fn.self)(id.rawValue as NSString, ObjCBool(present))
     }
 
+    /// `DFRGetStatus()` read 1 while the bar was lit and 5 once it had dimmed
+    /// in every run measured. Nil when the symbol is missing.
+    static var isLit: Bool? {
+        guard let s = symbol("DFRGetStatus") else { return nil }
+        typealias Fn = @convention(c) () -> Int32
+        return unsafeBitCast(s, to: Fn.self)() == 1
+    }
+
     static func showsCloseBoxWhenFrontMost(_ show: Bool) {
         guard let s = symbol("DFRSystemModalShowsCloseBoxWhenFrontMost") else { return }
         typealias Fn = @convention(c) (ObjCBool) -> Void

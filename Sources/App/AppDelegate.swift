@@ -10,7 +10,13 @@ extension NSTouchBarItem.Identifier {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
 
-    private var toys: [Toy] = Toys.all()
+    /// Built once and shared by the bar and the menu. The menu used to call
+    /// `Toys.groups()` on every rebuild, constructing all 36 scenes again each
+    /// time ◀ or ▶ was tapped, just to read their titles.
+    private let groups = Toys.groups()
+    private lazy var toys: [Toy] = groups.flatMap(\.toys)
+    /// Set when another copy was already running and this one is bowing out.
+    private var isDuplicate = false
     private var index = 0
     private var toy: Toy { toys[index] }
 
@@ -24,6 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     /// shows. `isPresented` gets cleared when the system takes the bar back,
     /// so it can't be used to decide whether a retry is wanted.
     private var wantsBar = false
+    /// Bumped by every present and dismiss, so a retry scheduled by an earlier
+    /// present can't act after a newer one. Overlapping chains could each
+    /// shrink the width for the same failure.
+    private var presentGeneration = 0
     private var canvasWidthConstraint: NSLayoutConstraint?
     private var devMode = false
     private var menu = NSMenu()
@@ -76,6 +86,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         devMode = CommandLine.arguments.contains("--diag")
+
+        // One copy at a time. Two would put two icons in the menu bar and fight
+        // over the bar; the LaunchAgent and a manual launch could both start
+        // one. Dev modes are exempt, since they run next to the installed app.
+        let devRun = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+        if !devRun, let bundleID = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .contains(where: { $0.processIdentifier != getpid() }) {
+            isDuplicate = true
+            NSApp.terminate(nil)
+            return
+        }
         Log.startSession("pid \(ProcessInfo.processInfo.processIdentifier)")
         installMainMenu()
 
@@ -133,9 +155,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         if CommandLine.arguments.contains("--controls") { runControlsTest() }
         if CommandLine.arguments.contains("--testgesture") { runGestureTest() }
         if CommandLine.arguments.contains("--present") { runPresentMode() }
+        if CommandLine.arguments.contains("--audiotest") { runAudioTest() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // a duplicate must not unregister the strip item the real copy owns
+        guard !isDuplicate else { return }
         canvasView?.stop()
         dismiss()
         if !devMode { DFR.setControlStripPresence(.strip, false) }
@@ -154,9 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             print("canvas size:           \(self.canvasView.bounds.size)")
             print("frames drawn in 3s:    \(self.canvasView.framesDrawn)")
             print("current toy:           \(self.toy.title)")
-            print(onBar && self.canvasView.framesDrawn > 30
-                  ? "RESULT: live on the Touch Bar"
-                  : "RESULT: FAILED - canvas never made it onto the bar")
+            if onBar && self.canvasView.framesDrawn == 0 && DFR.isLit == false {
+                print("RESULT: presented, but the bar is dimmed so frames can't be checked")
+            } else {
+                print(onBar && self.canvasView.framesDrawn > 30
+                      ? "RESULT: live on the Touch Bar"
+                      : "RESULT: FAILED - canvas never made it onto the bar")
+            }
             self.dismiss()
             DFR.setControlStripPresence(.strip, false)
             NSApp.terminate(nil)
@@ -220,8 +249,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
 
             let framesBefore = self.canvasView.framesDrawn
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                let stillDrawing = self.canvasView.framesDrawn > framesBefore
-                print("still drawing after switch: \(stillDrawing)")
+                // A dimmed bar draws nothing at all, which says nothing about
+                // the buttons, so don't count it as a failure.
+                let dimmed = DFR.isLit == false
+                let stillDrawing = dimmed || self.canvasView.framesDrawn > framesBefore
+                print(dimmed ? "still drawing after switch: not checked, the bar is dimmed"
+                             : "still drawing after switch: \(stillDrawing)")
                 print("close button: onTap wired = \(closeView.onTap != nil)")
                 closeView.onTap?()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -232,6 +265,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
                           : "RESULT: FAILED")
                     NSApp.terminate(nil)
                 }
+            }
+        }
+    }
+
+    /// Ticks the audio source on its own for a few seconds, then stops ticking
+    /// and checks the watchdog shuts the tap down.
+    private func runAudioTest() {
+        devMode = true
+        let audio = AudioSource.shared
+        var ticks = 0
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
+            audio.tick(dt: 1.0 / 30); ticks += 1
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let failure = audio.lastFailure ?? "none"
+            print("after 3s of ticks (\(ticks)): running=\(audio.running) failure=\(failure) level=\(audio.level)")
+            timer.invalidate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                print("3s after ticks stopped: running=\(audio.running)")
+                print(audio.running ? "RESULT: FAILED - tap still running"
+                                    : "RESULT: tap stopped by the watchdog")
+                NSApp.terminate(nil)
             }
         }
     }
@@ -258,6 +314,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
                 Log.write("present mode: opened control panel")
             }
         }
+        if let next = args.firstIndex(of: "--then").flatMap({ i -> String? in
+            i + 1 < args.count ? args[i + 1] : nil
+        }), let idx = toys.firstIndex(where: { $0.title.lowercased().contains(next.lowercased()) }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds / 3) {
+                self.select(idx)
+                print("switched to \(self.toy.title)")
+            }
+        }
         print("holding the bar for \(seconds)s with \(toy.title)")
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             self.dismiss()
@@ -272,51 +336,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         devMode = true
         canvasView.setFrameSize(NSSize(width: 812, height: 30))
         canvasView.doubleTapEnabled = true
+
+        // This drives the real sliders, so it touches the real hardware. Put
+        // brightness, volume and mute back however it exits. An earlier version
+        // didn't, and left the screen at 5%.
+        let saved = (SystemControls.brightness, SystemControls.volume, SystemControls.muted)
+        defer {
+            SystemControls.brightness = saved.0
+            SystemControls.volume = saved.1
+            SystemControls.muted = saved.2
+        }
+
         var failures = 0
         func check(_ label: String, _ got: Bool, _ want: Bool) {
             let ok = got == want
             if !ok { failures += 1 }
             print("  \(ok ? "ok  " : "FAIL") \(label): showControls=\(got), expected \(want)")
         }
-        let mid = CGPoint(x: 400, y: 15)
+        // Every section starts closed, with no tap pending that a new one could
+        // pair with. Sections used to inherit the previous one's state.
+        func fresh() {
+            canvasView.hideControls()
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+        func doubleTap(_ p: CGPoint) {
+            canvasView.began(at: p)
+            Thread.sleep(forTimeInterval: 0.08)
+            canvasView.began(at: p)
+        }
+        // The panel's left half is empty, so taps there only toggle it.
+        let empty = CGPoint(x: 100, y: 15)
+        let closeButton = CGPoint(x: 812 - 21, y: 15)
 
         print("two taps 80ms apart should open it")
-        canvasView.began(at: mid)
-        Thread.sleep(forTimeInterval: 0.08)
-        canvasView.began(at: mid)
+        fresh(); doubleTap(empty)
         check("after fast double tap", canvasView.showControls, true)
 
         print("two taps 500ms apart should not close it")
-        canvasView.began(at: CGPoint(x: 300, y: 15))
+        canvasView.began(at: empty)
         Thread.sleep(forTimeInterval: 0.5)
-        canvasView.began(at: CGPoint(x: 300, y: 15))
+        canvasView.began(at: empty)
         check("after slow taps", canvasView.showControls, true)
 
         print("a second fast double tap should close it")
-        canvasView.began(at: CGPoint(x: 120, y: 15))
-        Thread.sleep(forTimeInterval: 0.08)
-        canvasView.began(at: CGPoint(x: 120, y: 15))
+        Thread.sleep(forTimeInterval: 0.35)
+        doubleTap(empty)
         check("after second double tap", canvasView.showControls, false)
 
         print("taps far apart in space should not count as a double tap")
+        fresh()
         canvasView.began(at: CGPoint(x: 100, y: 15))
         Thread.sleep(forTimeInterval: 0.08)
         canvasView.began(at: CGPoint(x: 700, y: 15))
         check("after spread-out taps", canvasView.showControls, false)
 
         print("the close button should dismiss it")
-        canvasView.began(at: mid)
-        Thread.sleep(forTimeInterval: 0.08)
-        canvasView.began(at: mid)
-        canvasView.began(at: CGPoint(x: 812 - 21, y: 15))   // the X
+        fresh(); doubleTap(empty)
+        Thread.sleep(forTimeInterval: 0.35)
+        canvasView.began(at: closeButton)
         check("after tapping close", canvasView.showControls, false)
 
+        print("double tapping over a slider to close must not move it")
+        fresh(); doubleTap(empty)
+        Thread.sleep(forTimeInterval: 0.35)
+        let before = SystemControls.brightness
+        // move a little in whichever direction there is room for
+        let aim = before > 0.5 ? before - 0.06 : before + 0.06
+        let onTrack = canvasView.controls.brightnessPoint(for: aim, size: canvasView.bounds.size)
+        doubleTap(onTrack)
+        let after = SystemControls.brightness
+        let restored = abs(after - before) < 0.01
+        if !restored { failures += 1 }
+        print(String(format: "  %@ brightness %.3f -> %.3f after a closing double tap",
+                     restored ? "ok  " : "FAIL", before, after))
+        check("panel closed", canvasView.showControls, false)
+
+        print("tapping the X twice quickly must not reopen the panel")
+        fresh(); doubleTap(empty)
+        Thread.sleep(forTimeInterval: 0.35)
+        doubleTap(closeButton)
+        check("after double tapping the X", canvasView.showControls, false)
+
         print("with the gesture disabled, double tapping does nothing")
+        fresh()
         canvasView.doubleTapEnabled = false
-        canvasView.began(at: mid)
-        Thread.sleep(forTimeInterval: 0.08)
-        canvasView.began(at: mid)
+        doubleTap(empty)
         check("gesture off", canvasView.showControls, false)
+        canvasView.doubleTapEnabled = true
 
         print(failures == 0 ? "RESULT: gesture behaves" : "RESULT: FAILED (\(failures))")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
@@ -626,7 +732,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         Log.write("present() called, active=\(NSApp.isActive)")
         canvasView.hideControls()
         wantsBar = true
-        presentBar(attempt: 0)
+        presentGeneration += 1
+        presentBar(attempt: 0, generation: presentGeneration)
     }
 
     /// Presenting can silently not stick: the row may be a few points too wide
@@ -634,7 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     /// activating) can take the Touch Bar back right after we ask for it. In
     /// both cases the canvas ends up with no window or draws zero frames, so
     /// verify shortly after and try again rather than trusting the call.
-    private func presentBar(attempt: Int) {
+    private func presentBar(attempt: Int, generation: Int) {
         if let existing = modalBar {
             NSTouchBar.dismissSystemModalTouchBar(existing)
             modalBar = nil
@@ -655,7 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
 
         guard attempt < 5 else { Log.write("  gave up after \(attempt) attempts"); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + 0.4 * Double(attempt)) { [weak self] in
-            guard let self, self.wantsBar else { return }
+            guard let self, self.wantsBar, generation == self.presentGeneration else { return }
             let attached = self.canvasView.window != nil
             let frames = self.canvasView.framesDrawn
             Log.write("  check attempt=\(attempt) window=\(attached) frames=\(frames) size=\(self.canvasView.bounds.size)")
@@ -667,16 +774,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             //                           Retrying alone will never help; shrink.
             if attached && frames > 0 { return }
             if attached && frames == 0 {
+                // Zero frames reads as "too wide" only on a lit bar with more
+                // than one item. A dimmed bar draws nothing at all, and a lone
+                // full-screen item clips rather than refusing layout, so in
+                // either case shrinking is wrong, and it used to cut 40pt per
+                // retry for the rest of the session whenever the bar was asleep.
+                guard !self.fullScreen, DFR.isLit != false else {
+                    Log.write("  not drawing, bar dimmed or full screen; width kept")
+                    return
+                }
                 self.activeWidth -= 40
                 Log.write("  too wide, shrinking to \(self.activeWidth)")
             }
-            self.presentBar(attempt: attempt + 1)
+            self.presentBar(attempt: attempt + 1, generation: generation)
         }
     }
 
     private func dismiss() {
         Log.write("dismiss() isPresented=\(isPresented)")
         wantsBar = false
+        presentGeneration += 1
         if let bar = modalBar {
             NSTouchBar.dismissSystemModalTouchBar(bar)
         }
@@ -763,7 +880,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let groups = Toys.groups()
         var labels = ["Show on Touch Bar", "Keep Icon in Control Strip",
                       "Full Screen", "Double-Tap for Controls", "Edit Marquee Text…",
                       "Launch at Login", "Quit"]

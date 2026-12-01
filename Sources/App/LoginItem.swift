@@ -14,6 +14,11 @@ enum LoginItem {
         FileManager.default.fileExists(atPath: plistURL.path)
     }
 
+    /// Only writes or removes the LaunchAgent; it takes effect at next login.
+    /// It used to `launchctl bootstrap` on enable, which has RunAtLoad start a
+    /// second copy of the app on the spot, and `bootout` on disable, which
+    /// stops the job's process: if this copy was launched at login, unticking
+    /// the option quit the app.
     static func set(_ enabled: Bool) {
         let url = plistURL
         if enabled {
@@ -30,21 +35,9 @@ enum LoginItem {
             if let data = try? PropertyListSerialization.data(
                 fromPropertyList: plist, format: .xml, options: 0) {
                 try? data.write(to: url)
-                launchctl(["bootstrap", "gui/\(getuid())", url.path])
             }
         } else {
-            launchctl(["bootout", "gui/\(getuid())/\(label)"])
             try? FileManager.default.removeItem(at: url)
         }
-    }
-
-    private static func launchctl(_ args: [String]) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try? p.run()
-        p.waitUntilExit()
     }
 }

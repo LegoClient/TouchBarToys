@@ -109,13 +109,27 @@ final class ToyView: NSView {
         lastTapX = p.x
 
         if isDouble {
-            showControls.toggle()
-            if showControls { controls.refresh() } else { controls.ended() }
+            if showControls {
+                // The first tap of this double tap already went to the panel.
+                // With the sliders on the right half, it usually landed on one,
+                // so closing used to nudge brightness or volume on the way out.
+                controls.revertLastTap()
+                hideControls()
+            } else {
+                showControls = true
+                controls.refresh()
+            }
             needsDisplay = true
             return
         }
         if showControls {
-            if controls.began(at: p, size: bounds.size) { hideControls() }
+            controls.checkpoint()
+            if controls.began(at: p, size: bounds.size) {
+                hideControls()
+                // Closed by the X. Without this, a quick second tap made a
+                // double tap with it and reopened the panel straight away.
+                lastTapAt = 0
+            }
             needsDisplay = true
         } else {
             toy.tap(at: p, size: bounds.size)

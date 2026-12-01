@@ -13,6 +13,39 @@ final class ControlPanel {
     private var drag: Drag = .none
     private var sinceRefresh = 9.0
     private var flashMute = 0.0
+    private var undo: (brightness: Double, volume: Double, muted: Bool)?
+
+    /// Remember the values before a tap is applied. If that tap turns out to
+    /// be the first half of the double tap that closes the panel, it shouldn't
+    /// have moved a slider, so `revertLastTap` puts things back.
+    func checkpoint() {
+        undo = (brightness, volume, muted)
+    }
+
+    /// Where on the brightness track a given level sits. For `--testgesture`.
+    func brightnessPoint(for value: Double, size: CGSize) -> CGPoint {
+        let track = layout(size).brightTrack
+        return CGPoint(x: track.minX + track.width * CGFloat(min(1, max(0, value))),
+                       y: track.midY)
+    }
+
+    func revertLastTap() {
+        defer { undo = nil }
+        guard let undo else { return }
+        if undo.brightness != brightness {
+            brightness = undo.brightness
+            SystemControls.brightness = brightness
+        }
+        if undo.volume != volume {
+            volume = undo.volume
+            SystemControls.volume = volume
+        }
+        if undo.muted != muted {
+            muted = undo.muted
+            SystemControls.muted = muted
+        }
+        drag = .none
+    }
 
     /// Pull the live values in. Skipped mid-drag so the slider doesn't fight
     /// the finger while the system catches up.
