@@ -11,6 +11,12 @@ final class ClockToy: Toy {
     private var mode: Mode = .binary
     private var t = 0.0
 
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE d MMMM"
+        return f
+    }()
+
     func tap(at p: CGPoint, size: CGSize) {
         let all = Mode.allCases
         mode = all[(all.firstIndex(of: mode)! + 1) % all.count]
@@ -62,8 +68,7 @@ final class ClockToy: Toy {
             let digits = String(format: "%02d:%02d:%02d", hh, mm, ss)
             Text.draw(digits, in: ctx, at: CGPoint(x: size.width / 2, y: size.height / 2 - 9),
                       size: 24, color: CGColor(gray: 0.93, alpha: 1), align: .center)
-            let df = DateFormatter()
-            df.dateFormat = "EEEE d MMMM"
+            let df = Self.dayFormatter
             Text.draw(df.string(from: now).uppercased(),
                       in: ctx, at: CGPoint(x: 12, y: size.height / 2 - 4),
                       size: 9, color: CGColor(gray: 0.45, alpha: 1))

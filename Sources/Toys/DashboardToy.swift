@@ -32,6 +32,14 @@ final class DashboardToy: Toy {
 
     private let netSamples = 46
 
+    /// Built once. The dashboard is the scene the app opens on, and it was
+    /// allocating a fresh DateFormatter 30 times a second.
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEE d MMM"
+        return f
+    }()
+
     func update(dt: Double, size: CGSize) {
         stats.tick(dt: dt)
 
@@ -185,8 +193,7 @@ final class DashboardToy: Toy {
         let c = Calendar.current.dateComponents([.hour, .minute, .second], from: now)
         let time = String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
 
-        let df = DateFormatter()
-        df.dateFormat = "EEE d MMM"
+        let df = Self.dayFormatter
         let date = df.string(from: now).uppercased()
         let inner = r.insetBy(dx: 5, dy: 0)
         // only if it actually fits; otherwise the time gets the whole card

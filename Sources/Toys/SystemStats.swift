@@ -28,7 +28,11 @@ final class SystemStats {
     private var lastNetIn: UInt64 = 0, lastNetOut: UInt64 = 0
     private var sinceCPU = 9.0, sinceMemory = 9.0, sinceDisk = 99.0
     private var sinceNet = 9.0, sinceBattery = 99.0
-    private var netWindow = 0.0
+    /// Wall-clock time of the last network sample. The window has to be real
+    /// time: the counters keep running while no scene is ticking this, so a
+    /// window measured in ticks turned minutes of traffic into one huge
+    /// "per second" spike when the dashboard came back on screen.
+    private var lastNetSample = CFAbsoluteTimeGetCurrent()
 
     private init() {
         let (i, o) = Self.interfaceCounters()
@@ -38,7 +42,7 @@ final class SystemStats {
     /// Call once per frame. Each source refreshes on its own schedule.
     func tick(dt: Double) {
         sinceCPU += dt; sinceMemory += dt; sinceDisk += dt
-        sinceNet += dt; sinceBattery += dt; netWindow += dt
+        sinceNet += dt; sinceBattery += dt
         if sinceCPU >= 0.35 { sinceCPU = 0; sampleCPU() }
         if sinceNet >= 0.35 { sinceNet = 0; sampleNetwork() }
         if sinceMemory >= 2 { sinceMemory = 0; sampleMemory() }
@@ -133,12 +137,16 @@ final class SystemStats {
 
     private func sampleNetwork() {
         let (i, o) = Self.interfaceCounters()
-        let window = max(0.05, netWindow)
-        netWindow = 0
+        let now = CFAbsoluteTimeGetCurrent()
+        let window = now - lastNetSample
+        lastNetSample = now
+        defer { lastNetIn = i; lastNetOut = o }
+        // A long gap means nothing was sampling, so a rate over it is
+        // meaningless. Re-baseline and report nothing for this one.
+        guard window > 0.05, window < 2 else { netIn = 0; netOut = 0; return }
         // counters are cumulative and can reset
         netIn = i >= lastNetIn ? Double(i - lastNetIn) / window : 0
         netOut = o >= lastNetOut ? Double(o - lastNetOut) / window : 0
-        lastNetIn = i; lastNetOut = o
     }
 
     // MARK: - Battery
