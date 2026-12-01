@@ -30,6 +30,11 @@ final class AudioWaveToy: Toy {
 
     func update(dt: Double, size: CGSize) {
         t += dt
+        // Spotify holds its output stream open while paused. When it tells us
+        // it isn't playing, don't let it claim to be the source.
+        let spotify = now.snapshot().state
+        audio.excludedBundleIDs = (spotify == .paused || spotify == .stopped)
+            ? ["com.spotify.client"] : []
         audio.tick(dt: dt)
         let live = audio.envelope
         for i in 0..<min(smoothed.count, live.count) {
