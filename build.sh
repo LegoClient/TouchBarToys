@@ -1,20 +1,50 @@
 #!/bin/bash
 # Builds TouchBarToys.app. Command Line Tools are enough, no Xcode required.
+#
+#   ./build.sh               this Mac's architecture only (fast, for development)
+#   UNIVERSAL=1 ./build.sh   Intel and Apple Silicon in one binary, for releases
+#
+# Touch Bars shipped on Intel MacBook Pros and on the M1 and M2 13" MacBook
+# Pros, so a release has to carry both slices.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# Pinned rather than left to the toolchain, which defaults to the host's own
+# OS. That once produced a binary needing macOS 26 inside an Info.plist that
+# claimed 11.0, so older Macs got a launch failure instead of a clear message.
+# 14.4 is the floor anyway: the Audio Waveform scene's process tap needs it.
+MIN_MACOS="14.4"
 
 APP="build/TouchBarToys.app"
 BIN="$APP/Contents/MacOS/TouchBarToys"
 
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  ARCHS=(x86_64 arm64)
+else
+  ARCHS=("$(uname -m)")
+fi
+
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/en.lproj" build/obj
 
-swiftc -O \
-  -import-objc-header Sources/App/PrivateAPI.h \
-  -o "$BIN" \
-  Sources/Toys/*.swift Sources/App/*.swift
+SLICES=()
+for arch in "${ARCHS[@]}"; do
+  out="build/obj/TouchBarToys-$arch"
+  swiftc -O \
+    -target "$arch-apple-macos$MIN_MACOS" \
+    -import-objc-header Sources/App/PrivateAPI.h \
+    -o "$out" \
+    Sources/Toys/*.swift Sources/App/*.swift
+  SLICES+=("$out")
+done
 
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+if (( ${#SLICES[@]} > 1 )); then
+  lipo -create "${SLICES[@]}" -output "$BIN"
+else
+  cp "${SLICES[0]}" "$BIN"
+fi
+
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -27,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>       <string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.1.0</string>
   <key>CFBundleVersion</key>           <string>2</string>
-  <key>LSMinimumSystemVersion</key>    <string>11.0</string>
+  <key>LSMinimumSystemVersion</key>    <string>$MIN_MACOS</string>
   <key>LSUIElement</key>               <true/>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Touch Bar Toys draws a waveform of whatever is playing.</string>
@@ -38,6 +68,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-mkdir -p "$APP/Contents/Resources/en.lproj"
-codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || true
-echo "built $APP"
+# A signing failure used to be swallowed by '|| true', which would ship an
+# unsigned bundle without a word. Let it fail the build instead.
+codesign --force --sign - --timestamp=none "$APP"
+echo "built $APP ($(lipo -archs "$BIN"), macOS $MIN_MACOS+)"

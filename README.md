@@ -13,17 +13,19 @@ Native Swift, no dependencies, builds with Command Line Tools. Xcode not needed.
 
 ## Requirements
 
-* A Mac with a Touch Bar. Developed on an Intel MacBook Pro 16", macOS 26.1.
-* Xcode Command Line Tools (`xcode-select --install`).
+* A Mac with a Touch Bar, on macOS 14.4 or later. That covers the 2018 and
+  later Intel MacBook Pros and the M1 and M2 13" MacBook Pros.
+* Xcode Command Line Tools (`xcode-select --install`), to build it.
 
-CI builds it on Apple Silicon too (macOS 26.5, Swift 6.3, arm64), so the source
-is architecture-clean. That's academic, since Touch Bar hardware only ever
-shipped on Intel MacBook Pros.
+Developed and tested on an Intel MacBook Pro 16" running macOS 26.1. The
+private Touch Bar calls are checked at launch, so a Mac where one is missing
+gets a plain error rather than a crash, but nothing below 26.1 has actually
+been run. CI builds on Apple Silicon (macOS 26.5, Swift 6.3, arm64).
 
 ## Install
 
 Grab the latest build from [Releases][releases], unzip it, drag it to
-`/Applications`. It's x86_64, because every Mac with a Touch Bar is an Intel Mac.
+`/Applications`.
 
 The first launch will be blocked, because the app is ad-hoc signed rather than
 notarized. Open it once and let macOS refuse, then go to System Settings >
@@ -45,11 +47,11 @@ ad-hoc signs it for you.
 
 ### Cutting a release
 
-Build the artifact on an Intel Mac, or cross-compile. CI runners are arm64, and
-an arm64 build is no use on Touch Bar hardware.
+Build it universal, so it runs natively on both Intel and Apple Silicon Touch
+Bar Macs. Either kind of Mac can build both slices.
 
 ```bash
-./build.sh
+UNIVERSAL=1 ./build.sh
 ditto -c -k --sequesterRsrc --keepParent build/TouchBarToys.app TouchBarToys.zip
 gh release upload vX.Y.Z TouchBarToys.zip
 ```
@@ -95,8 +97,8 @@ Menu options:
   line, and tapping the bar cycles through them. It's re-read every 2 seconds,
   so edits show up live. The 3x5 font covers A-Z, 0-9 and a little punctuation;
   anything else turns into a space.
-* **Launch at Login.** Installs a user LaunchAgent. Not `SMAppService`, which
-  wants a Developer ID signature.
+* **Launch at Login.** Writes a user LaunchAgent, which takes effect at your
+  next login. Not `SMAppService`, which wants a Developer ID signature.
 
 The app opens on System Dashboard each time. Its panels lay themselves out from
 the bar width, dropping a label or shrinking the clock rather than letting text
@@ -237,6 +239,7 @@ this project were invisible:
 | `--controls` | round-trips a brightness and volume change, then renders the slider panel |
 | `--testgesture` | drives the double-tap gesture through the real input path |
 | `--present <s>` | presents a scene and holds it, for use with `barshot` |
+| `--audiotest` | starts the audio tap, stops ticking it, and checks the watchdog shuts it down |
 
 Every launch also writes a trace to `~/Library/Logs/TouchBarToys.log`.
 
@@ -312,6 +315,12 @@ blind to it. It was set to 1050pt for a while, inferred from the button-mode
 measurements, and that quietly ran 46pt off the end. A `barshot` capture settles
 it: the bar is 2008 physical pixels at 2x, so 1004pt is the whole of it.
 `TBT_CANVAS_WIDTH` and `TBT_FULL_WIDTH` override both for tuning.
+
+There is a third way to get zero frames: the bar is asleep. It dims after 47
+seconds without input and then draws nothing, and the retry logic used to read
+that as "too wide", cutting 40pt per retry for the rest of the session. It only
+shrinks now when `DFRGetStatus()` says the bar is lit and there is more than one
+item on it.
 
 The lesson is that inference was worth less than one screenshot. If something
 looks wrong on the bar, capture it.
