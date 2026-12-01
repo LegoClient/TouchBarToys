@@ -24,6 +24,8 @@ final class NowPlaying {
     private(set) var problem: String?
 
     private var artworkURL = ""
+    /// Earliest time to try the cover again after a failed download.
+    private var artworkRetryAt = 0.0
     private var polling = false
     private var sincePoll = 9.0
     private let queue = DispatchQueue(label: "com.touchbartoys.nowplaying")
@@ -101,11 +103,21 @@ final class NowPlaying {
             let message = (error?[NSAppleScript.errorMessage] as? String) ?? "Apple event failed"
             let number = (error?[NSAppleScript.errorNumber] as? Int) ?? 0
             lock.lock()
-            state = .unavailable
-            // -1743 is "not authorised to send Apple events"
-            problem = number == -1743
-                ? "Allow Touch Bar Toys to control Spotify in System Settings"
-                : message
+            if number == -1728 {
+                // "Can't get current track": Spotify is open with nothing
+                // loaded. That's just nothing playing, not an error to print
+                // across the bar in Spotify's own words.
+                state = .stopped
+                track = ""; artist = ""; album = ""
+                duration = 0; position = 0
+                problem = nil
+            } else {
+                state = .unavailable
+                // -1743 is "not authorised to send Apple events"
+                problem = number == -1743
+                    ? "Allow Touch Bar Toys to control Spotify in System Settings"
+                    : message
+            }
             lock.unlock()
             return
         }
@@ -127,8 +139,18 @@ final class NowPlaying {
         position = number(f[5])
         problem = nil
         let url = f[6]
-        let needsArt = url != artworkURL && !url.isEmpty
-        if needsArt { artworkURL = url }
+        if url != artworkURL {
+            // New track. Drop the old cover now, so it isn't shown under the
+            // new title while the new one loads, or forever if that fails.
+            artworkURL = url
+            artwork = nil
+            artworkRetryAt = 0
+        }
+        // The URL used to be marked done before the download succeeded, so one
+        // failure left the previous track's cover up for the rest of the song.
+        let clock = CFAbsoluteTimeGetCurrent()
+        let needsArt = artwork == nil && !url.isEmpty && clock >= artworkRetryAt
+        if needsArt { artworkRetryAt = clock + 15 }
         lock.unlock()
         if needsArt { fetchArtwork(url) }
     }
@@ -146,8 +168,11 @@ final class NowPlaying {
         else { return }
         let color = Self.dominantColour(image)
         lock.lock()
-        artwork = image
-        accent = color
+        // the track may have changed while this was downloading
+        if urlString == artworkURL {
+            artwork = image
+            accent = color
+        }
         lock.unlock()
     }
 

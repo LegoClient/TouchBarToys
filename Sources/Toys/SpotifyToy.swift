@@ -222,13 +222,23 @@ final class SpotifyToy: Toy {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    /// Trim with an ellipsis until it fits the column.
+    private var fitted: [String: String] = [:]
+
+    /// Trim with an ellipsis until it fits the column. A long title used to be
+    /// re-measured one character at a time on every frame, so the result is
+    /// remembered per string, size and width.
     private func fit(_ s: String, size: CGFloat, width: CGFloat) -> String {
-        guard Text.width(s, size: size) > width else { return s }
+        let key = "\(size)|\(Int(width))|\(s)"
+        if let cached = fitted[key] { return cached }
         var out = s
-        while !out.isEmpty, Text.width(out + "…", size: size) > width {
-            out.removeLast()
+        if Text.width(s, size: size) > width {
+            while !out.isEmpty, Text.width(out + "…", size: size) > width {
+                out.removeLast()
+            }
+            out += "…"
         }
-        return out + "…"
+        if fitted.count > 32 { fitted.removeAll() }
+        fitted[key] = out
+        return out
     }
 }
