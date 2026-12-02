@@ -117,12 +117,26 @@ are brighter and cost a third of that. Below about 3pt the shapes skip the
 rounded path entirely, since the rounding is invisible at that size and building
 a CGPath is the expensive part when there are hundreds of fills per frame.
 
+The Audio Waveform stacks about 30 curves a frame. Stroked through CoreGraphics
+that measured 7 to 10 ms a frame at 2x, so it plots them itself instead, into a
+float buffer at the bar's real pixel density, one vertical run per pixel column.
+Every curve adds light rather than painting over the last, so crossings burn
+toward white for free. With the fire and the breaking glass on top, a frame
+still costs about what the plain white version it replaced did, around 5 ms at
+2x. With nothing playing it settles to a still line and reuses that frame
+rather than rendering it again.
+
 Animation only runs while the bar is open, so it costs nothing when idle.
 
 ## The scenes
 
-**Now Playing.** Audio Waveform (a wave packet driven by whatever is playing,
-with the source app's icon at the left), Spotify (album art, track, artist,
+**Now Playing.** Audio Waveform† (a neon wave packet driven by whatever is
+playing, with the source app's icon at the left: rainbow layers and a mirrored
+twin, and on every beat an RGB split, sparks, shockwaves and glitches. When the
+audio peaks it nearly breaks: it shakes, tears, stutters, fills with static and
+catches fire, and the hardest hits crack it like glass, the shards falling away
+with flames behind them. Then it pulls itself together. A tap drops a beat by
+hand, and mashing it breaks it too), Spotify (album art, track, artist,
 elapsed and remaining, and a waveform scrubber tinted from the cover)
 
 **Classics.** Rainbow Pop-Tart Cat, DVD Bounce (it counts real corner hits),

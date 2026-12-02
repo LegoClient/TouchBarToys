@@ -9,6 +9,7 @@ final class ToyView: NSView {
     var fps: Double = 30
 
     private(set) var framesDrawn = 0
+    private var loggedDensity = false
     var onWindowChange: ((Bool) -> Void)?
 
     /// Brightness and volume, shown over the scene on a double tap.
@@ -82,6 +83,15 @@ final class ToyView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        if !loggedDensity {
+            // Scenes that rasterise their own pixels size their buffers from
+            // this, so leave a record of what the bar actually hands us.
+            loggedDensity = true
+            let m = ctx.userSpaceToDeviceSpaceTransform
+            Log.write(String(format: "canvas draws at %.2fx (%.0fx%.0fpt)",
+                             (m.a * m.a + m.b * m.b).squareRoot(),
+                             bounds.width, bounds.height))
+        }
         ctx.setFillColor(NSColor.black.cgColor)
         ctx.fill(bounds)
         toy.draw(in: ctx, size: bounds.size)
