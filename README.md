@@ -73,12 +73,19 @@ Strip at the right of the Touch Bar.
 | Double-tap the bar | show or hide the brightness and volume sliders |
 
 Double-tapping a scene brings up sliders for screen brightness and output
-volume, right-aligned so the scene stays visible down the left of the bar. Drag
-either one, tap the speaker to mute, and double-tap again (or hit the X) to go
-back to the scene. Brightness never
-goes below 5%, because with a scene covering the bar the Control Strip's
-brightness keys aren't reachable, so a slider that bottomed out at zero would
-leave no visible way back.
+volume, right-aligned so the scene stays visible down the left of the bar. Tap
+or drag anywhere along either one, and tap the speaker to mute. Double-tap
+empty space, hit the X, or leave it for 8 seconds to go back to the scene.
+Over a slider a double tap only closes the panel if both taps land in the same
+spot, so quick taps along it keep adjusting it. Brightness never goes below 5%,
+because with a scene covering the bar the Control Strip's brightness keys
+aren't reachable, so a slider that bottomed out at zero would leave no visible
+way back.
+
+The volume slider works on outputs that only have left and right channel
+controls, which many USB DACs and some headsets do. Outputs with no mute switch
+are muted by turning them down, and unmuting puts the level back. Outputs with
+a fixed level, such as most HDMI audio, show as Fixed.
 
 Taps still reach the scene as they happen, which keeps games responsive but
 means rapid tapping can trip the gesture. Turn it off under Double-Tap for
@@ -133,10 +140,12 @@ Animation only runs while the bar is open, so it costs nothing when idle.
 **Now Playing.** Audio Waveform† (a neon wave packet driven by whatever is
 playing, with the source app's icon at the left: rainbow layers and a mirrored
 twin, and on every beat an RGB split, sparks, shockwaves and glitches. When the
-audio peaks it nearly breaks: it shakes, tears, stutters, fills with static and
-catches fire, and the hardest hits crack it like glass, the shards falling away
-with flames behind them. Then it pulls itself together. A tap drops a beat by
-hand, and mashing it breaks it too), Spotify (album art, track, artist,
+audio peaks it nearly breaks: it shakes, tears, stutters and fills with static,
+with the wave's own line holding through it all. Then it catches fire: the line
+runs white-hot and throws off sparks that arc, bounce and cool to red. The
+hardest hits crack it like glass, and as the shards fall away the wave is still
+going behind them. Then it pulls itself together. A tap drops a beat by hand,
+and mashing it breaks it too), Spotify (album art, track, artist,
 elapsed and remaining, and a waveform scrubber tinted from the cover)
 
 **Classics.** Rainbow Pop-Tart Cat, DVD Bounce (it counts real corner hits),

@@ -307,6 +307,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         }
         present()
         if args.contains("--panel") {
+            // held up to be photographed, so it mustn't tidy itself away
+            canvasView.controls.autoHide = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                 let mid = CGPoint(x: self.canvasView.bounds.midX, y: 15)
                 self.canvasView.began(at: mid)
@@ -411,6 +413,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
                      restored ? "ok  " : "FAIL", before, after))
         check("panel closed", canvasView.showControls, false)
 
+        print("two quick taps a little apart on a slider set it and keep the panel open")
+        fresh(); doubleTap(empty)
+        Thread.sleep(forTimeInterval: 0.35)
+        let start = SystemControls.brightness
+        let first = start > 0.5 ? start - 0.2 : start + 0.2
+        let second = start > 0.5 ? start - 0.1 : start + 0.1
+        let size = canvasView.bounds.size
+        canvasView.began(at: canvasView.controls.brightnessPoint(for: first, size: size))
+        canvasView.ended()
+        Thread.sleep(forTimeInterval: 0.08)
+        canvasView.began(at: canvasView.controls.brightnessPoint(for: second, size: size))
+        canvasView.ended()
+        let landed = abs(SystemControls.brightness - second) < 0.02
+        if !landed { failures += 1 }
+        print(String(format: "  %@ brightness %.3f -> %.3f, aimed for %.3f",
+                     landed ? "ok  " : "FAIL", start, SystemControls.brightness, second))
+        check("panel still open", canvasView.showControls, true)
+        SystemControls.brightness = start
+
+        print("a drag followed quickly by a tap must not close the panel")
+        Thread.sleep(forTimeInterval: 0.35)
+        let from = canvasView.controls.brightnessPoint(for: start, size: size)
+        canvasView.began(at: from)
+        canvasView.moved(at: CGPoint(x: from.x + 20, y: from.y))
+        canvasView.ended()
+        Thread.sleep(forTimeInterval: 0.08)
+        canvasView.began(at: CGPoint(x: from.x + 20, y: from.y))
+        canvasView.ended()
+        check("after drag then tap", canvasView.showControls, true)
+        SystemControls.brightness = start
+
+        print("tapping the speaker mutes, and tapping it again later unmutes")
+        Thread.sleep(forTimeInterval: 0.35)
+        let wasMuted = SystemControls.muted
+        let speaker = CGPoint(x: canvasView.controls.volumeIconX(size: size), y: 15)
+        canvasView.began(at: speaker)
+        canvasView.ended()
+        let flipped = SystemControls.muted != wasMuted
+        Thread.sleep(forTimeInterval: 0.35)
+        canvasView.began(at: speaker)
+        canvasView.ended()
+        let back = SystemControls.muted == wasMuted
+        if !(flipped && back) { failures += 1 }
+        print("  \(flipped && back ? "ok  " : "FAIL") mute flipped: \(flipped), flipped back: \(back)")
+
         print("tapping the X twice quickly must not reopen the panel")
         fresh(); doubleTap(empty)
         Thread.sleep(forTimeInterval: 0.35)
@@ -434,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         devMode = true
         print("brightness available: \(SystemControls.brightnessAvailable)")
         print("volume available:     \(SystemControls.volumeAvailable)")
+        print("volume settable:      \(SystemControls.volumeSettable)")
 
         let b0 = SystemControls.brightness
         let v0 = SystemControls.volume

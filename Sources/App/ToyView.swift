@@ -18,6 +18,7 @@ final class ToyView: NSView {
     private(set) var showControls = false
     private var lastTapAt: CFAbsoluteTime = 0
     private var lastTapX: CGFloat = 0
+    private var touchStartX: CGFloat = 0
     private var timer: Timer?
     private var lastTick = CFAbsoluteTimeGetCurrent()
 
@@ -52,7 +53,7 @@ final class ToyView: NSView {
 
     func hideControls() {
         showControls = false
-        controls.ended()
+        controls.close()
     }
 
     func start() {
@@ -77,7 +78,8 @@ final class ToyView: NSView {
         let dt = min(0.1, max(0.0001, now - lastTick))
         lastTick = now
         toy.update(dt: dt, size: bounds.size)
-        if showControls { controls.update(dt: dt) }
+        // keeps running after it's closed, to animate it out
+        if controls.isVisible, controls.update(dt: dt), showControls { hideControls() }
         needsDisplay = true
     }
 
@@ -95,12 +97,8 @@ final class ToyView: NSView {
         ctx.setFillColor(NSColor.black.cgColor)
         ctx.fill(bounds)
         toy.draw(in: ctx, size: bounds.size)
-        if showControls {
-            // the scene keeps running, dimmed, behind the sliders
-            ctx.setFillColor(CGColor(gray: 0, alpha: 0.74))
-            ctx.fill(bounds)
-            controls.draw(in: ctx, size: bounds.size)
-        }
+        // the scene keeps running, dimmed, behind the sliders
+        if controls.isVisible { controls.drawOver(in: ctx, size: bounds.size) }
         framesDrawn += 1
     }
 
@@ -112,11 +110,18 @@ final class ToyView: NSView {
     /// Not private so the input path can be exercised by `--testgesture`.
     func began(at p: CGPoint) {
         let now = CFAbsoluteTimeGetCurrent()
+        // Over a control, a double tap has to land in place. Two quick taps a
+        // little apart on a slider are someone setting it, and used to count
+        // as a double tap, which closed the panel and undid both.
+        let onControl = showControls && controls.hit(p, size: bounds.size) != .none
+        // Two fingers landing together arrive in the same event, a fraction
+        // of a millisecond apart. No real double tap is that quick.
         let isDouble = doubleTapEnabled
-            && now - lastTapAt < 0.28
-            && abs(p.x - lastTapX) < 44
+            && now - lastTapAt > 0.04 && now - lastTapAt < 0.28
+            && abs(p.x - lastTapX) < (onControl ? 12 : 44)
         lastTapAt = isDouble ? 0 : now
         lastTapX = p.x
+        touchStartX = p.x
 
         if isDouble {
             if showControls {
@@ -127,7 +132,7 @@ final class ToyView: NSView {
                 hideControls()
             } else {
                 showControls = true
-                controls.refresh()
+                controls.open()
             }
             needsDisplay = true
             return
@@ -147,6 +152,8 @@ final class ToyView: NSView {
     }
 
     func moved(at p: CGPoint) {
+        // a drag is never the first half of a double tap
+        if abs(p.x - touchStartX) > 6 { lastTapAt = 0 }
         if showControls {
             controls.moved(at: p, size: bounds.size)
             needsDisplay = true
@@ -155,7 +162,7 @@ final class ToyView: NSView {
         }
     }
 
-    private func ended() { controls.ended() }
+    func ended() { controls.ended() }
 
     override func mouseDown(with event: NSEvent) {
         began(at: convert(event.locationInWindow, from: nil))

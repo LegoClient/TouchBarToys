@@ -36,6 +36,24 @@ final class Flames {
         }
     }()
 
+    /// Heat to light for sparks, which burn hotter and cleaner than the
+    /// flames: white at the top, through yellow and orange to a deep red.
+    /// The Doom palette tops out in an olive yellow that reads as dirty on
+    /// a single bright point.
+    static let sparks: [(Float, Float, Float)] = {
+        let stops: [(Float, Float, Float, Float)] = [
+            (0.00, 0.20, 0.02, 0.00), (0.25, 0.75, 0.13, 0.02), (0.50, 1.00, 0.42, 0.06),
+            (0.72, 1.00, 0.70, 0.22), (0.88, 1.00, 0.88, 0.55), (1.00, 1.00, 0.98, 0.88),
+        ]
+        return (0..<256).map { i in
+            let h = Float(i) / 255
+            let k = min(stops.count - 2, stops.lastIndex { $0.0 <= h } ?? 0)
+            let a = stops[k], b = stops[k + 1]
+            let u = (h - a.0) / (b.0 - a.0)
+            return (a.1 + (b.1 - a.1) * u, a.2 + (b.2 - a.2) * u, a.3 + (b.3 - a.3) * u)
+        }
+    }()
+
     init(width: Int, height: Int) {
         w = max(1, width)
         h = max(2, height)
@@ -116,32 +134,65 @@ final class Flames {
     func withHeat<R>(_ body: (UnsafePointer<Float>) -> R) -> R {
         heat.withUnsafeBufferPointer { body($0.baseAddress!) }
     }
+}
 
-    /// The palette as finished opaque pixels over a near-black background,
-    /// for painting the fire straight into a frame.
-    private static let opaque: [UInt32] = palette.map { c in
-        func byte(_ v: Float) -> UInt32 { UInt32(min(255, max(0, (0.02 + v) * 255))) }
-        return 0xFF00_0000 | byte(c.0) << 16 | byte(c.1) << 8 | byte(c.2)
+extension PixelBuffer {
+    /// Adds light at a point, split over the four pixels it straddles. Each
+    /// channel saturates at full rather than wrapping. For sparks and lines
+    /// laid over a finished frame.
+    @inline(__always)
+    func addLight(_ x: Float, _ y: Float, _ r: Float, _ g: Float, _ b: Float) {
+        let fx = x - 0.5, fy = y - 0.5
+        guard fx > -1, fy > -1, fx < Float(width), fy < Float(height) else { return }
+        let ix = Int(fx.rounded(.down)), iy = Int(fy.rounded(.down))
+        let ax = fx - Float(ix), ay = fy - Float(iy)
+        addLight(ix, iy, (1 - ax) * (1 - ay), r, g, b)
+        addLight(ix + 1, iy, ax * (1 - ay), r, g, b)
+        addLight(ix, iy + 1, (1 - ax) * ay, r, g, b)
+        addLight(ix + 1, iy + 1, ax * ay, r, g, b)
     }
 
-    /// Opaque fire stretched over a pixel buffer: what shows through where
-    /// the glass has fallen away.
-    func paint(into out: UnsafeMutablePointer<UInt32>, width cw: Int, height ch: Int) {
-        // which heat column each pixel column reads, worked out once rather
-        // than with a division per pixel
-        let columns = (0..<cw).map { min(w - 1, $0 * w / cw) }
-        heat.withUnsafeBufferPointer { p in
-            Flames.opaque.withUnsafeBufferPointer { pal in
-                columns.withUnsafeBufferPointer { col in
-                    for y in 0..<ch {
-                        let row = min(h - 1, y * h / ch) * w
-                        let dst = out + y * cw
-                        for x in 0..<cw {
-                            dst[x] = pal[min(255, Int(p[row + col[x]] * 255))]
-                        }
-                    }
-                }
-            }
+    /// One pixel column of a line from height `ya` to `yb`, padded by `half`
+    /// pixels either side, added as light the same way.
+    @inline(__always)
+    func addSpan(_ x: Int, _ ya: Float, _ yb: Float, _ half: Float,
+                 _ r: Float, _ g: Float, _ b: Float) {
+        guard x >= 0, x < width else { return }
+        let lo = max(0, min(ya, yb) - half), hi = min(Float(height), max(ya, yb) + half)
+        guard hi > lo else { return }
+        var i = Int(lo)
+        while i < height, Float(i) < hi {
+            addLight(x, i, min(hi, Float(i + 1)) - max(lo, Float(i)), r, g, b)
+            i += 1
         }
+    }
+
+    /// A soft glow round a column's run, full inside it and fading out over
+    /// `radius` pixels.
+    @inline(__always)
+    func addHalo(_ x: Int, _ ya: Float, _ yb: Float, _ radius: Float,
+                 _ r: Float, _ g: Float, _ b: Float) {
+        guard x >= 0, x < width, radius > 0 else { return }
+        let lo = min(ya, yb), hi = max(ya, yb)
+        let i0 = max(0, Int(lo - radius)), i1 = min(height - 1, Int(hi + radius))
+        guard i0 <= i1 else { return }
+        for i in i0...i1 {
+            let c = Float(i) + 0.5
+            let f = 1 - (c < lo ? lo - c : (c > hi ? c - hi : 0)) / radius
+            if f > 0 { addLight(x, i, f * f, r, g, b) }
+        }
+    }
+
+    @inline(__always)
+    private func addLight(_ x: Int, _ y: Int, _ k: Float, _ r: Float, _ g: Float, _ b: Float) {
+        guard x >= 0, x < width, y >= 0, y < height, k > 0 else { return }
+        let o = y * width + x
+        let p = data[o]
+        @inline(__always) func ch(_ v: UInt32, _ add: Float) -> UInt32 {
+            let q = Float(v) + add * k * 255
+            return q >= 255 ? 255 : UInt32(q)
+        }
+        data[o] = 0xFF00_0000 | ch((p >> 16) & 255, r) << 16 | ch((p >> 8) & 255, g) << 8
+            | ch(p & 255, b)
     }
 }

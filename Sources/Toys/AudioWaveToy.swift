@@ -8,9 +8,12 @@ import Foundation
 ///
 /// When the audio peaks it starts to break: the bar shakes, rows tear, colour
 /// channels drift apart, the picture stutters, rolls and fills with static, and
-/// error words flash up. It catches fire, and the hardest hits break it like
-/// glass: the shards fall away with flames behind them. It pulls itself
-/// together as the peak passes.
+/// error words flash up. The wave's own line holds through all of it. It
+/// catches fire: the line runs white-hot, throws sparks off its crests and
+/// lets embers up off it, and they arc, bounce and cool to red over a bed of
+/// coals. The hardest hits break it like glass, and as the shards fall away
+/// the wave is still there behind them. It pulls itself together as the peak
+/// passes.
 ///
 /// The amplitude is real audio off the system tap. The oscillation it rides on
 /// is drawn, because a peak envelope has no sign to it: this is a wave packet
@@ -75,8 +78,12 @@ final class AudioWaveToy: Toy {
     private static let words = ["CLIP", "PEAK", "OVERLOAD", "ERR", "NO SIGNAL", "0 dB",
                                 "SYNC LOST", "!!", "DISTORTION", "BUFFER UNDERRUN"]
 
-    /// Embers rise from the fire instead of arcing back to the wave.
-    private struct Spark { var x, y, vx, vy, life, maxLife: Double; var ember = false }
+    private struct Spark { var x, y, vx, vy, life, maxLife: Double }
+    /// A spark off the fire, born hot and cooling as it flies: white, then
+    /// yellow, orange and a dull red before it goes out. Rising ones are
+    /// embers carried up on the heat. The rest are thrown, arc over and fall
+    /// back, and skitter along the bottom of the bar when they land.
+    private struct Ember { var x, y, vx, vy, heat, cooling: Double; var rising: Bool }
     private struct Shock { var x, age, strength, hue: Double }
     /// A band of the curve knocked up or down for a few frames, or dropped
     /// out to a flat line.
@@ -84,6 +91,7 @@ final class AudioWaveToy: Toy {
     private struct Block { var x, y, w, h, life, maxLife, hue: Double; var white: Bool }
 
     private var sparks: [Spark] = []
+    private var embers: [Ember] = []
     private var shocks: [Shock] = []
     private var glitches: [Glitch] = []
     private var blocks: [Block] = []
@@ -100,6 +108,7 @@ final class AudioWaveToy: Toy {
     private let mirrorLayers = 7
     private let trailLength = 4
     private let maxSparks = 240
+    private let maxEmbers = 420
 
     // MARK: - Update
 
@@ -168,7 +177,7 @@ final class AudioWaveToy: Toy {
         if drive > 0.6, chance(dt * 3) { shake.x *= 2.5 }
 
         guard area.width > 60 else {
-            displacement = []; trails = []; sparks = []; shocks = []
+            displacement = []; trails = []; sparks = []; embers = []; shocks = []
             glitches = []; blocks = []
             return
         }
@@ -268,17 +277,38 @@ final class AudioWaveToy: Toy {
         let target = drive > 0.3 ? drive : 0
         fire += (target - fire) * min(1, dt * (target > fire ? 6 : 0.9))
         if target == 0, fire < 0.01 { fire = 0 }
-        guard fire > 0.15, area.width > 60 else { return }
-        // embers drifting up off the flames
-        let expected = dt * 45 * fire
+        let n = displacement.count - 1
+        guard fire > 0.15, area.width > 60, n > 2 else { return }
+        // embers lifting off the burning wave, mostly where it swings widest
+        let expected = dt * 70 * fire
         var count = Int(expected)
         if chance(expected - Double(count)) { count += 1 }
-        for _ in 0..<count where sparks.count < maxSparks {
-            let life = Double.random(in: 0.5...1.4)
-            sparks.append(Spark(x: Double(area.minX) + Double.random(in: 0...1) * Double(area.width),
-                                y: -Double(area.height) / 2 + Double.random(in: 0...4),
-                                vx: Double.random(in: -12...12), vy: Double.random(in: 18...55),
-                                life: life, maxLife: life, ember: true))
+        for _ in 0..<count {
+            let a = Int.random(in: 0...n), b = Int.random(in: 0...n)
+            let i = abs(displacement[a]) >= abs(displacement[b]) ? a : b
+            addEmber(Ember(x: Double(area.minX + area.width * CGFloat(i) / CGFloat(n)),
+                           y: Double(displacement[i]) + Double.random(in: -1...1),
+                           vx: Double.random(in: -15...15), vy: Double.random(in: 15...60),
+                           heat: Double.random(in: 0.55...0.9),
+                           cooling: Double.random(in: 0.5...1.1), rising: true))
+        }
+    }
+
+    private func addEmber(_ e: Ember) {
+        if embers.count < maxEmbers { embers.append(e) }
+    }
+
+    /// Throws `count` sparks from a point, in points off the midline.
+    /// `up` biases them upward (1), downward (-1) or neither (0).
+    private func shower(x: Double, y: Double, count: Int, speed: ClosedRange<Double>,
+                        up: Double) {
+        for _ in 0..<count {
+            let a = Double.random(in: 0..<(2 * .pi))
+            let v = Double.random(in: speed)
+            addEmber(Ember(x: x, y: y, vx: cos(a) * v * 1.4,
+                           vy: (sin(a) * 0.6 + up * 0.6) * v,
+                           heat: Double.random(in: 0.88...1), cooling: Double.random(in: 0.8...1.7),
+                           rising: false))
         }
     }
 
@@ -287,6 +317,9 @@ final class AudioWaveToy: Toy {
         sinceShatter = 0
         beat(strength: 1, at: x)
         fire = max(fire, 0.9)
+        // the hit throws a fan of sparks out of the glass
+        shower(x: Double(area.minX) + x * Double(area.width), y: (0.5 - y) * Double(area.height),
+               count: 70, speed: 60...300, up: 0.3)
     }
 
     /// `at` is a fraction along the wave, or nil to pick somewhere central.
@@ -418,10 +451,24 @@ final class AudioWaveToy: Toy {
         }
         let rate = 1.5 + 9 * energy
         for p in peaks where Double.random(in: 0...1) < dt * rate { spawn(p, punch: 1) }
+        func crest(_ p: (i: Int, d: CGFloat)) -> Double {
+            Double(area.minX + area.width * CGFloat(p.i) / CGFloat(n))
+        }
+        // a burning wave throws sparks off its crests, like a grinder
+        if fire > 0.35 {
+            for p in peaks where chance(dt * 16 * fire) {
+                shower(x: crest(p), y: Double(p.d), count: Int.random(in: 1...3),
+                       speed: 40...170, up: p.d > 0 ? 1 : -1)
+            }
+        }
         if pendingBurst > 0 {
             let biggest = peaks.sorted { abs($0.d) > abs($1.d) }.prefix(6)
             for p in biggest {
                 for _ in 0..<Int(2 + 4 * pendingBurst) { spawn(p, punch: 1 + pendingBurst) }
+                if fire > 0.3 {
+                    shower(x: crest(p), y: Double(p.d), count: Int(4 + 10 * fire),
+                           speed: 60...240, up: p.d > 0 ? 0.8 : -0.8)
+                }
             }
             pendingBurst = 0
         }
@@ -433,26 +480,65 @@ final class AudioWaveToy: Toy {
         for i in sparks.indices {
             sparks[i].x += sparks[i].vx * dt
             sparks[i].y += sparks[i].vy * dt
-            if sparks[i].ember {
-                // hot air carries them up, wavering
-                sparks[i].vy += 25 * dt
-                sparks[i].vx += Double.random(in: -60...60) * dt
-            } else {
-                sparks[i].vx *= drag
-                // pulled back toward the midline, so they arc instead of leaving
-                sparks[i].vy = (sparks[i].vy - sparks[i].y * 55 * dt) * vDrag
-            }
+            sparks[i].vx *= drag
+            // pulled back toward the midline, so they arc instead of leaving
+            sparks[i].vy = (sparks[i].vy - sparks[i].y * 55 * dt) * vDrag
             sparks[i].life -= dt
         }
         let lo = Double(area.minX) - 10, hi = Double(area.maxX) + 10
         let top = Double(area.height) / 2 + 2
         sparks.removeAll { $0.life <= 0 || $0.x < lo || $0.x > hi || $0.y > top }
+        ageEmbers(dt: dt, lo: lo, hi: hi)
         for i in shocks.indices { shocks[i].age += dt }
         shocks.removeAll { $0.age > 0.55 }
         for i in glitches.indices { glitches[i].life -= dt }
         glitches.removeAll { $0.life <= 0 }
         for i in blocks.indices { blocks[i].life -= dt }
         blocks.removeAll { $0.life <= 0 }
+    }
+
+    private func ageEmbers(dt: Double, lo: Double, hi: Double) {
+        let floor = -Double(area.height) / 2, ceiling = Double(area.height) / 2
+        let riseDrag = exp(-dt * 1.2), airDrag = exp(-dt * 0.5)
+        var born: [Ember] = []
+        for i in embers.indices {
+            var e = embers[i]
+            if e.rising {
+                // the heat carries it up, fluttering
+                e.vy += 40 * dt
+                e.vx = (e.vx + Double.random(in: -90...90) * dt) * riseDrag
+            } else {
+                e.vy -= 260 * dt
+                e.vx *= airDrag
+                // now and then a hot one bursts into a few smaller ones
+                if e.heat > 0.6, chance(dt * 1.6) {
+                    for _ in 0..<Int.random(in: 2...3) {
+                        born.append(Ember(x: e.x, y: e.y,
+                                          vx: e.vx * 0.6 + Double.random(in: -70...70),
+                                          vy: e.vy * 0.6 + Double.random(in: -40...60),
+                                          heat: e.heat * 0.85, cooling: e.cooling * 1.6,
+                                          rising: false))
+                    }
+                    e.heat *= 0.6
+                }
+            }
+            e.x += e.vx * dt
+            e.y += e.vy * dt
+            if e.y < floor, e.vy < 0 {
+                // landed: bounce low and skid
+                e.y = floor
+                e.vy = -e.vy * 0.35
+                e.vx *= 0.7
+                e.heat *= 0.85
+            }
+            e.heat -= e.cooling * dt
+            embers[i] = e
+        }
+        for e in born { addEmber(e) }
+        // thrown ones can fly out of the top and come back down
+        embers.removeAll {
+            $0.heat <= 0.03 || $0.x < lo || $0.x > hi || $0.y > ceiling + ($0.rising ? 2 : 50)
+        }
     }
 
     /// Tapping drops a beat where the finger is. Dragging keeps dropping them.
@@ -478,6 +564,8 @@ final class AudioWaveToy: Toy {
     private var stillKey: [Double]?
     private var frame: CGImage?
     private var palette = [(Float, Float, Float)](repeating: (0, 0, 0), count: 256)
+    /// The wave's height at each pixel column edge, from the last render.
+    private var waveLine: [Float] = []
 
     /// The colour wheel at full saturation, 256 steps.
     private static let wheel: [(Float, Float, Float)] = (0..<256).map { i in
@@ -515,16 +603,17 @@ final class AudioWaveToy: Toy {
             // frozen: show the held frame again
         } else if key == nil || key != stillKey || frame == nil {
             render(canvas, area: area, scale: Float(scale))
-            breakFrame(canvas.pixels, scale: Int(scale))
             if let pane = shatter {
-                // fire where the glass has gone
-                if let flames {
-                    flames.paint(into: pane.behind.data, width: cw, height: ch)
-                } else {
-                    pane.behind.clear(0xFF05_0505)
-                }
-                pane.apply(to: canvas.pixels)
+                // The wave carries on behind the glass, undamaged, and shows
+                // through as the pieces fall away.
+                pane.behind.data.update(from: canvas.pixels.data, count: cw * ch)
+                drawLine(pane.behind, scale: Float(scale))
             }
+            breakFrame(canvas.pixels, scale: Int(scale))
+            drawLine(canvas.pixels, scale: Float(scale))
+            shatter?.apply(to: canvas.pixels)
+            // over everything, so they fly out in front of the breaking glass
+            drawEmbers(canvas.pixels, area: area, scale: Float(scale))
             frame = canvas.pixels.image()
         }
         stillKey = key
@@ -553,7 +642,7 @@ final class AudioWaveToy: Toy {
 
     private var isStill: Bool {
         kick == 0 && energy == 0 && drive == 0 && stutter == 0 && word == nil
-            && sparks.isEmpty && shocks.isEmpty && blocks.isEmpty
+            && sparks.isEmpty && embers.isEmpty && shocks.isEmpty && blocks.isEmpty
             && fire == 0 && (flames?.hottest ?? 0) == 0 && shatter == nil && pendingShatter == nil
             && !displacement.contains { abs($0) > 0.05 }
             && !trails.contains { $0.contains { abs($0) > 0.05 } }
@@ -646,6 +735,7 @@ final class AudioWaveToy: Toy {
             }
         }
         sample(displacement)
+        waveLine = base
         if moving {
             // a mirrored twin, so the packet opens and closes like a lens
             for layer in 0..<mirrorLayers {
@@ -679,7 +769,7 @@ final class AudioWaveToy: Toy {
             c.span(x, mid - base[bx] + lift, mid - base[bx + 1] + lift, half, 0, 0, core)
         }
 
-        light(c, base: base, mid: mid)
+        light(c)
         drawShocks(c, mid: mid, scale: s, pal: pal)
         drawSparks(c, area: area, mid: mid, scale: s, pal: pal)
         for bl in blocks {
@@ -724,9 +814,9 @@ final class AudioWaveToy: Toy {
         }
     }
 
-    /// Feeds the fire and adds its light: tongues of flame along the bottom,
-    /// and once it's hot enough the wave itself catches.
-    private func light(_ c: NeonCanvas, base: [Float], mid: Float) {
+    /// Feeds the fire and adds its light: a low bed of coals along the bottom,
+    /// for the sparks to fly off.
+    private func light(_ c: NeonCanvas) {
         guard fire > 0 || (flames?.hottest ?? 0) > 0 else { return }
         let fw = (c.w + 1) / 2, fh = max(2, (c.h + 1) / 2)
         if flames?.w != fw || flames?.h != fh { flames = Flames(width: fw, height: fh) }
@@ -740,22 +830,14 @@ final class AudioWaveToy: Toy {
                 flames.ignite(x, fh - 1, min(1, f * 1.1) * tongue * (0.8 + 0.2 * flames.unit()))
             }
         }
-        if fire > 0.45, base.count > c.w {
-            // the wave itself catches: lit along its whole length, so the
-            // flames rise off it as a line rather than a scatter of embers
-            let k = (f - 0.35) * 1.4
-            for x in 0..<fw {
-                let y = (mid - base[min(c.w - 1, x * c.w / fw)]) * Float(fh) / Float(c.h)
-                flames.ignite(x, Int(max(0, y)), k * (0.75 + 0.25 * flames.unit()))
-            }
-        }
         // Each row climbed costs 0 to 3 of these, 1.5 on average, so full
-        // heat reaches about 60% of the way up. Lower heat dies out lower.
-        let climb = 0.6 * Float(fh)
+        // heat reaches about a quarter of the way up. Lower heat dies out
+        // lower: coals, not a wall of flame.
+        let climb = 0.26 * Float(fh)
         flames.step(cooling: 1 / (1.5 * climb))
         flames.withHeat { heat in
             Flames.palette.withUnsafeBufferPointer { pal in
-                c.addHeat(heat, width: fw, height: fh, palette: pal.baseAddress!, gain: 0.85)
+                c.addHeat(heat, width: fw, height: fh, palette: pal.baseAddress!, gain: 0.7)
             }
         }
     }
@@ -771,17 +853,77 @@ final class AudioWaveToy: Toy {
             let tx = -Float(sp.vx) * 0.035 * s, ty = Float(sp.vy) * 0.035 * s
             let length = (tx * tx + ty * ty).squareRoot()
             let dots = min(18, max(2, Int(length / 1.4)))
-            let col = sp.ember
-                ? Flames.palette[min(255, 150 + Int(life * 100))]
-                : pal[(hueBase + Int(life * 70)) & 255]
+            let col = pal[(hueBase + Int(life * 70)) & 255]
             // sparks run hotter than the curves: halfway to white
-            let hot: Float = sp.ember ? 0 : 0.5
+            let hot: Float = 0.5
             let cr = hot + col.0 * (1 - hot), cg = hot + col.1 * (1 - hot)
             let cb = hot + col.2 * (1 - hot)
             for j in 0..<dots {
                 let f = Float(j) / Float(dots - 1)
                 let k = 1.8 * life * (1 - f)
                 c.dot(hx + tx * f, hy + ty * f, cr * k, cg * k, cb * k)
+            }
+        }
+    }
+
+    /// The wave's line again, over the finished frame, so it holds while the
+    /// picture breaks up around it. While it burns it runs white-hot, with a
+    /// glow the colour of cooler metal round it.
+    private func drawLine(_ p: PixelBuffer, scale s: Float) {
+        let k = Float(min(1, 1.4 * drive + 0.9 * fire))
+        guard k > 0.02, waveLine.count == p.width + 1 else { return }
+        let heat = Float(min(1, fire * 1.4))
+        let tint = palette[Int((hue - hue.rounded(.down)) * 256) & 255]
+        let hot = Flames.sparks[235], metal = Flames.sparks[140]
+        func mix(_ a: Float, _ b: Float) -> Float { a + (b - a) * heat }
+        let cr = mix(1, hot.0) * k * 0.9, cg = mix(1, hot.1) * k * 0.9
+        let cb = mix(1, hot.2) * k * 0.9
+        let gk = k * 0.4
+        let gr = mix(tint.0 * 0.6, metal.0) * gk, gg = mix(tint.1 * 0.6, metal.1) * gk
+        let gb = mix(tint.2 * 0.6, metal.2) * gk
+        let mid = Float(p.height) / 2, half = 0.45 * s, radius = 3 * s
+        waveLine.withUnsafeBufferPointer { y in
+            for x in 0..<p.width {
+                let ya = mid - y[x], yb = mid - y[x + 1]
+                p.addHalo(x, ya, yb, radius, gr, gg, gb)
+                p.addSpan(x, ya, yb, half, cr, cg, cb)
+            }
+        }
+    }
+
+    /// Each fire spark is a hot head with a streak behind it, about a frame
+    /// and a half of its path, cooling toward the tail. Hot ones get a glow
+    /// round the head, and they all flicker.
+    private func drawEmbers(_ p: PixelBuffer, area: CGRect, scale s: Float) {
+        guard !embers.isEmpty else { return }
+        let mid = Float(p.height) / 2
+        Flames.sparks.withUnsafeBufferPointer { pal in
+            for e in embers {
+                let heat = Float(min(1, e.heat))
+                let hx = Float(e.x - Double(area.minX)) * s, hy = mid - Float(e.y) * s
+                let tx = -Float(e.vx) * 0.045 * s, ty = Float(e.vy) * 0.045 * s
+                let length = (tx * tx + ty * ty).squareRoot()
+                let dots = min(28, max(1, Int(length * 1.2)))
+                let flicker = Float.random(in: 0.65...1)
+                // dims as it dies, as well as reddening
+                let k0 = 2.4 * flicker * min(1, heat * 2.2)
+                for j in 0..<dots {
+                    let f = dots > 1 ? Float(j) / Float(dots - 1) : 0
+                    // the tail is where it was, a little cooler
+                    let tailHeat: Float = heat * (1 - 0.45 * f)
+                    let c = pal[Int(tailHeat * 255)]
+                    let head: Float = j == 0 ? 1 : 0.7
+                    let k = k0 * head * pow(1 - f, 1.4)
+                    p.addLight(hx + tx * f, hy + ty * f, c.0 * k, c.1 * k, c.2 * k)
+                }
+                if heat > 0.4 {
+                    // the glow is the colour of somewhat cooler metal
+                    let c = pal[Int(heat * 0.8 * 255)]
+                    let g = k0 * 0.45 * min(1, (heat - 0.4) * 2.5)
+                    for (dx, dy) in [(Float(-1), Float(0)), (1, 0), (0, -1), (0, 1)] {
+                        p.addLight(hx + dx * s * 0.6, hy + dy * s * 0.6, c.0 * g, c.1 * g, c.2 * g)
+                    }
+                }
             }
         }
     }
