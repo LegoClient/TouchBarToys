@@ -55,8 +55,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key>        <string>TouchBarToys</string>
   <key>CFBundleIdentifier</key>        <string>com.touchbartoys.app</string>
   <key>CFBundlePackageType</key>       <string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.2.0</string>
-  <key>CFBundleVersion</key>           <string>4</string>
+  <key>CFBundleShortVersionString</key><string>1.3.0</string>
+  <key>CFBundleVersion</key>           <string>5</string>
   <key>LSMinimumSystemVersion</key>    <string>$MIN_MACOS</string>
   <key>LSUIElement</key>               <true/>
   <key>NSAudioCaptureUsageDescription</key>
