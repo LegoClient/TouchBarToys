@@ -119,7 +119,7 @@ enum Toys {
                 SandToy(), RippleToy(), FireworksToy(), LightningToy(),
             ]),
             Group(name: "Games", toys: [
-                FlappyToy(), DinoToy(), PongToy(), ReactionToy(),
+                FlappyToy(), DinoToy(), PongToy(), ReactionToy(), TetrisToy(),
             ]),
             Group(name: "Ambient", toys: [
                 PlasmaToy(), MetaballsToy(), AquariumToy(), SnowToy(),
