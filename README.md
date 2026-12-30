@@ -2,7 +2,7 @@
 
 [![build](https://github.com/LegoClient/TouchBarToys/actions/workflows/build.yml/badge.svg)](https://github.com/LegoClient/TouchBarToys/actions/workflows/build.yml)
 
-Thirty-six pointless, flashy things for the MacBook Pro Touch Bar: screensavers,
+Thirty-seven pointless, flashy things for the MacBook Pro Touch Bar: screensavers,
 demoscene effects, small games, and a few system monitors that are actually
 useful.
 
@@ -156,7 +156,7 @@ Pendulum Wave†, Tunnels†, LED Marquee†
 
 **Touch.** Falling Sand† (sand, water, stone), Ripples†, Fireworks†, Lightning†
 
-**Games.** Flap†, Dino Runner†, Pong (plays itself), Reaction Timer†
+**Games.** Flap†, Dino Runner†, Pong (plays itself), Reaction Timer†, Tetris (AI)
 
 **Ambient.** Plasma†, Metaballs†, Aquarium†, Snowfall†, Aurora†, Mandelbrot†
 
