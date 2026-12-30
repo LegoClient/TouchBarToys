@@ -97,6 +97,7 @@ final class TetrisToy: PixelToy {
                 var a = active[i]
                 position(&a, dt: dt)
                 active[i] = a
+                if gameOver { active = []; return }
             } else {
                 active[i].velocity += active[i].accel * dt
                 active[i].x += active[i].velocity * dt
@@ -188,11 +189,15 @@ final class TetrisToy: PixelToy {
 
         a.landingCol = landing(in: reservedBoard(), piece: a.piece,
                                orientation: a.orientation, row: a.row)
-        if a.row == a.targetRow, a.orientation == a.targetOrientation {
-            a.accel = min(500, max(30, 2 * (Double(a.landingCol) - releaseVelocity * flightTime) / (flightTime * flightTime)))
-            a.state = .dropping
-            a.velocity = releaseVelocity
+        guard a.row == a.targetRow, a.orientation == a.targetOrientation else { return }
+        guard !collides(in: board, piece: a.piece, orientation: a.orientation, col: 0, row: a.row) else {
+            gameOver = true
+            gameOverTimer = 0.8
+            return
         }
+        a.accel = min(500, max(30, 2 * (Double(a.landingCol) - releaseVelocity * flightTime) / (flightTime * flightTime)))
+        a.state = .dropping
+        a.velocity = releaseVelocity
     }
 
     private func lockAll(_ locking: [Active]) {
